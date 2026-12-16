@@ -139,11 +139,11 @@ On the first launch, macOS may prompt you for one permission:
 
 1. **Notifications** (optional) - Allow notifications to receive alerts when your usage is running low.
 
-2. **Claude usage setup** (one time) - Claude Code only shows plan limits on its interactive
-   screen, and only in a folder you trust. Open **Settings > Set Up Claude Usage**: Terminal opens
-   Claude Code in an empty folder the app owns
+2. **Claude usage setup** (one time) - Claude Code shows plan limits only on its interactive
+   screen, and only in a folder you have trusted. Open **Settings > Set Up Claude Usage** and
+   Terminal starts Claude Code in an empty folder the app owns
    (`~/Library/Application Support/CodingAIUsage/ClaudeUsageProbe`). Choose
-   **Yes, I trust this folder**, type `/exit`, then click **Refresh**. Until then the Claude row
+   **Yes, I trust this folder**, type `/exit`, then click **Refresh**. Until you do, the Claude row
    reads `Claude Code: one-time setup needed`.
 
 **There is no Keychain prompt.** The app reads no Keychain items. If you used an earlier version
@@ -179,11 +179,11 @@ The status bar text updates whenever a refresh runs (opening the dropdown or cli
 
 ### Dropdown Panel
 
-Click the menu bar text to open the detail panel. Opening the panel triggers a refresh (at most once a minute, and never while a provider rate limit is active). Claude Code snapshots under 15 minutes old are reused on menu-open refreshes to avoid hitting Anthropic's usage API too often:
+Click the menu bar text to open the detail panel. Opening the panel triggers a refresh (at most once a minute, and never while a provider rate limit is active). Claude Code snapshots under 15 minutes old are reused on menu-open refreshes, so the app does not launch the `claude` CLI every time you open the menu:
 
 - **Progress bars** for each time window with color coding
 - **Reset timers** showing when each window resets
-- **Weekly Opus / Sonnet** sub-limits shown as footer lines under Claude Code when your plan reports them
+- **Weekly Opus / Sonnet** sub-limits shown as footer lines under Claude Code when your plan reports them (only when usage comes from a credentials file, see [How It Works](#how-it-works))
 - **Refresh** - manually trigger an update, unlock protected-resource reads for this app session, and bypass the menu-open throttle
 - **Settings** - configure services, alerts, and launch at login
 - **About** - app info and credits
@@ -196,6 +196,8 @@ Click the menu bar text to open the detail panel. Opening the panel triggers a r
 | **Services** | Toggle Claude Code / Codex / Devin on or off | All enabled |
 | **Alert Threshold** | 5% to 30% | 10% |
 | **Launch at Login** | On / Off | Off |
+| **Re-login Claude Code** | Opens Terminal running `claude auth login --claudeai` | - |
+| **Set Up Claude Usage** | Opens Terminal running `claude` in the probe folder, for the one-time trust prompt | - |
 
 ---
 
@@ -205,13 +207,13 @@ The app reads locally stored credentials and usage state:
 
 | Service | Source | Endpoint |
 |---|---|---|
-| **Claude Code** | `claude /usage` (the CLI reads its own credential) | none - local process |
+| **Claude Code** | The interactive `claude /usage` screen (the CLI reads its own credential) | none - local process |
 | **Codex** | `~/.codex/auth.json` | `chatgpt.com/backend-api/wham/usage` |
 | **Devin** | `~/Library/Application Support/{Devin,Windsurf}/User/globalStorage/state.vscdb` - whichever was written most recently | none - local `windsurfAuthStatus` / `codeium.windsurf` state |
 
 - **No passwords or API keys are stored by the app** - it reads state the CLI tools and clients have already saved
 - **The app reads no Keychain items, and never writes one.** Claude Code rewrites its credential item on every token refresh in a way that resets the item's access control list, so a third-party reader's "Always Allow" grant is destroyed several times a day ([claude-code#22144](https://github.com/anthropics/claude-code/issues/22144), closed as not planned). Rather than re-prompt you forever, the app asks the `claude` CLI for its usage screen and parses that - the CLI reads its own item with its own grant
-- **Claude usage comes from the interactive `claude /usage` screen** (~2s per probe). Since Claude Code 2.1.3xx, `claude /usage` run without a terminal prints session cost rather than plan limits, so the app runs `claude --safe-mode --strict-mcp-config /usage` under a hidden pseudo-terminal in its own probe folder, replays the screen output, and stops the CLI once both windows are drawn. Safe mode keeps your hooks, plugins and MCP servers from starting for the probe. If a credentials *file* exists at `~/.claude/.credentials.json` it is preferred instead, since reading a file needs no Keychain access and the JSON API (`api.anthropic.com/api/oauth/usage`) carries more detail. That file does not normally exist on macOS
+- **Claude usage comes from the interactive `claude /usage` screen**, which takes a few seconds per refresh. Since Claude Code 2.1.3xx, `claude /usage` run without a terminal prints session cost and no plan limits. The app therefore runs `claude --safe-mode --strict-mcp-config /usage` in a hidden pseudo-terminal inside its probe folder, rebuilds the screen from the terminal output, and stops the CLI once the session and weekly figures have finished loading. Safe mode means your hooks, plugins and MCP servers do not start for the probe. If a credentials *file* exists at `~/.claude/.credentials.json`, the app uses that instead: reading a file needs no Keychain access, and the JSON API (`api.anthropic.com/api/oauth/usage`) also reports the Opus and Sonnet weekly limits. That file does not normally exist on macOS
 - **The app never refreshes an OAuth token.** It shares the credential with the `claude` CLI, and refreshing a grant the CLI also rotates rate-limits the token endpoint. The CLI owns refreshing; the app only reads
 - **Stale local sources are discarded, not displayed.** A Devin/Windsurf source whose billing period has already ended is rejected rather than shown as current
 - **A reset that has already passed is shown as overdue**, never as time remaining
@@ -231,7 +233,7 @@ The app reads locally stored credentials and usage state:
 | **Network** | HTTPS to `chatgpt.com` (and `api.anthropic.com` only if a Claude credentials file exists) | First refresh and later manual/menu-open refreshes |
 | **File System** (`~/.codex/`) | Read Codex auth token | First refresh and later manual/menu-open refreshes |
 | **File System** (`~/Library/Application Support/{Devin,Windsurf}/`) | Read the Devin client state DB | First refresh and later manual/menu-open refreshes |
-| **Subprocess** (`claude`) | Run `claude /usage` to read Claude Code usage | First refresh and later manual/menu-open refreshes |
+| **Subprocess** (`claude`) | Run `claude /usage` in a hidden pseudo-terminal to read Claude Code usage | First refresh and later manual/menu-open refreshes |
 
 **No Keychain permission is required or requested.** Earlier versions read
 `Claude Code-credentials` directly and decrypted browser cookie jars for a Windsurf scrape
@@ -247,8 +249,8 @@ state directories, and it spawns the `claude` CLI - all of which macOS sandboxin
 | Error Message | Cause | Fix |
 |---|---|---|
 | `Claude Code not installed` | `claude` CLI not found in PATH | [Install Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) |
-| `Claude Code: one-time setup needed` | Claude Code has not been told to trust the app's probe folder | **Settings > Set Up Claude Usage**, choose "Yes, I trust this folder", `/exit`, then Refresh |
-| `Claude Code: unexpected CLI usage output` | The usage screen did not show the session and weekly windows within 20s, or its layout changed | Click Refresh; if it persists, run `claude /usage` in a terminal and compare with the parser |
+| `Claude Code: one-time setup needed` | Claude Code does not trust the app's probe folder yet | **Settings > Set Up Claude Usage**, choose "Yes, I trust this folder", type `/exit`, then click Refresh |
+| `Claude Code: unexpected CLI usage output` | The usage screen did not show the session and weekly figures within 20 seconds, or a Claude Code update changed its layout | Click Refresh. If it keeps failing, run `claude /usage` in a terminal: if the screen looks different, `ClaudeCLIUsageParser` needs updating |
 | `Claude Code: not logged in` | `claude /usage` reported no session, and no credentials file exists | Run `claude` and complete the login flow |
 | `Claude Code: session expired` | The credentials file's token expired and the CLI could not be reached | Re-login: run `claude` in terminal |
 | `Claude Code: rate limited` | Anthropic API rate limiting (only reachable via the credentials-file path) | Automatic backoff; click Refresh to retry now |
@@ -298,7 +300,11 @@ CodingAIUsage/
 │   ├── CodexUsageData.swift        # ChatGPT API response model
 │   └── WindsurfUsageData.swift     # Devin/Windsurf cache and protobuf models
 ├── Services/
-│   ├── ClaudeUsageService.swift    # Claude API client
+│   ├── ClaudeUsageService.swift    # Claude usage: CLI probe, or the API when a credentials file exists
+│   ├── ClaudeCLIUsageParser.swift  # Reads the session and weekly figures from the /usage screen
+│   ├── PseudoTerminalRunner.swift  # Runs the claude CLI in a hidden pseudo-terminal
+│   ├── TerminalScreen.swift        # Rebuilds the screen text from raw terminal output
+│   ├── ClaudeAuthLauncher.swift    # Opens Terminal for Claude re-login and probe setup
 │   ├── CodexUsageService.swift     # Codex API client
 │   ├── UsageCacheStore.swift       # Persist last-known service snapshots between launches
 │   ├── WindsurfUsageService.swift  # Devin/Windsurf local state reader
