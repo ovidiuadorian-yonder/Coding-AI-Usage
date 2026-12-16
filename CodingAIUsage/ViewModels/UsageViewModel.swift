@@ -103,6 +103,9 @@ final class UsageViewModel: ObservableObject {
         userInitiated: Bool = false,
         allowProviderCache: Bool = false
     ) async {
+        // A second refresh while one runs would start a second Claude CLI probe and race the
+        // first one's results; the running refresh already covers it.
+        guard !isRefreshing else { return }
         isRefreshing = true
         errors.removeAll()
 
@@ -185,6 +188,14 @@ final class UsageViewModel: ObservableObject {
             try claudeAuthLauncher.launchReauthentication()
         } catch {
             errors.append("Claude Code: unable to launch re-auth flow (\(error.localizedDescription))")
+        }
+    }
+
+    func setUpClaudeUsageProbe() {
+        do {
+            try claudeAuthLauncher.launchProbeSetup(directory: ClaudeUsageService.probeDirectory())
+        } catch {
+            errors.append("Claude Code: unable to open Terminal for setup (\(error.localizedDescription))")
         }
     }
 

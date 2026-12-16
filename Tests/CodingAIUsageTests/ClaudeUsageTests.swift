@@ -103,7 +103,7 @@ final class ClaudeUsageTests: XCTestCase {
         XCTAssertThrowsError(try ClaudeCLIUsageParser().parse(output)) { error in
             XCTAssertEqual(
                 error as? UsageError,
-                .networkError("Claude Code: CLI needs folder trust confirmation")
+                .networkError(ClaudeCLIUsageParser.trustRequiredMessage)
             )
         }
     }

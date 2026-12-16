@@ -139,6 +139,13 @@ On the first launch, macOS may prompt you for one permission:
 
 1. **Notifications** (optional) - Allow notifications to receive alerts when your usage is running low.
 
+2. **Claude usage setup** (one time) - Claude Code only shows plan limits on its interactive
+   screen, and only in a folder you trust. Open **Settings > Set Up Claude Usage**: Terminal opens
+   Claude Code in an empty folder the app owns
+   (`~/Library/Application Support/CodingAIUsage/ClaudeUsageProbe`). Choose
+   **Yes, I trust this folder**, type `/exit`, then click **Refresh**. Until then the Claude row
+   reads `Claude Code: one-time setup needed`.
+
 **There is no Keychain prompt.** The app reads no Keychain items. If you used an earlier version
 and granted it access to `Claude Code-credentials`, that grant is now unused and you can remove
 the app from that item's Access Control list in **Keychain Access.app**.
@@ -204,7 +211,7 @@ The app reads locally stored credentials and usage state:
 
 - **No passwords or API keys are stored by the app** - it reads state the CLI tools and clients have already saved
 - **The app reads no Keychain items, and never writes one.** Claude Code rewrites its credential item on every token refresh in a way that resets the item's access control list, so a third-party reader's "Always Allow" grant is destroyed several times a day ([claude-code#22144](https://github.com/anthropics/claude-code/issues/22144), closed as not planned). Rather than re-prompt you forever, the app asks the `claude` CLI for its usage screen and parses that - the CLI reads its own item with its own grant
-- **Claude usage comes from `claude /usage`** (~3s per probe). If a credentials *file* exists at `~/.claude/.credentials.json` it is preferred instead, since reading a file needs no Keychain access and the JSON API (`api.anthropic.com/api/oauth/usage`) carries more detail. That file does not normally exist on macOS
+- **Claude usage comes from the interactive `claude /usage` screen** (~2s per probe). Since Claude Code 2.1.3xx, `claude /usage` run without a terminal prints session cost rather than plan limits, so the app runs `claude --safe-mode --strict-mcp-config /usage` under a hidden pseudo-terminal in its own probe folder, replays the screen output, and stops the CLI once both windows are drawn. Safe mode keeps your hooks, plugins and MCP servers from starting for the probe. If a credentials *file* exists at `~/.claude/.credentials.json` it is preferred instead, since reading a file needs no Keychain access and the JSON API (`api.anthropic.com/api/oauth/usage`) carries more detail. That file does not normally exist on macOS
 - **The app never refreshes an OAuth token.** It shares the credential with the `claude` CLI, and refreshing a grant the CLI also rotates rate-limits the token endpoint. The CLI owns refreshing; the app only reads
 - **Stale local sources are discarded, not displayed.** A Devin/Windsurf source whose billing period has already ended is rejected rather than shown as current
 - **A reset that has already passed is shown as overdue**, never as time remaining
@@ -240,6 +247,8 @@ state directories, and it spawns the `claude` CLI - all of which macOS sandboxin
 | Error Message | Cause | Fix |
 |---|---|---|
 | `Claude Code not installed` | `claude` CLI not found in PATH | [Install Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) |
+| `Claude Code: one-time setup needed` | Claude Code has not been told to trust the app's probe folder | **Settings > Set Up Claude Usage**, choose "Yes, I trust this folder", `/exit`, then Refresh |
+| `Claude Code: unexpected CLI usage output` | The usage screen did not show the session and weekly windows within 20s, or its layout changed | Click Refresh; if it persists, run `claude /usage` in a terminal and compare with the parser |
 | `Claude Code: not logged in` | `claude /usage` reported no session, and no credentials file exists | Run `claude` and complete the login flow |
 | `Claude Code: session expired` | The credentials file's token expired and the CLI could not be reached | Re-login: run `claude` in terminal |
 | `Claude Code: rate limited` | Anthropic API rate limiting (only reachable via the credentials-file path) | Automatic backoff; click Refresh to retry now |

@@ -86,6 +86,17 @@ struct SettingsView: View {
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Button("Set Up Claude Usage") {
+                                viewModel.setUpClaudeUsageProbe()
+                            }
+
+                            Text("One-time step. Claude Code only shows plan limits in a folder you trust, so this opens Claude Code in an empty folder the app owns. Choose \u{201C}Yes, I trust this folder\u{201D}, type /exit, then click Refresh.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .padding(.vertical, 4)

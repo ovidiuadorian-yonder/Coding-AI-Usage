@@ -1,10 +1,39 @@
 import Foundation
 
 struct ClaudeCLIUsageParser {
+    static let trustRequiredMessage =
+        "Claude Code: one-time setup needed - click \"Set Up Claude Usage\" in Settings"
+
+    private static let sessionLabel = "Current session"
+    private static let weekLabels = ["Current week (all models)", "Current week"]
+    private static let trustMarkers = ["trust this folder", "quick safety check", "ready to code here", "press enter to continue"]
+    private static let loginMarkers = ["claude login", "authentication required", "not logged in"]
+
     private let now: () -> Date
 
     init(now: @escaping () -> Date = Date.init) {
         self.now = now
+    }
+
+    /// Whether a capture of the interactive CLI holds everything `parse` needs, so the probe can
+    /// stop it. True for a screen that will not change on its own (trust or login prompt), or once
+    /// both windows are drawn and the CLI is no longer refreshing them — values shown during
+    /// "Refreshing usage…" can be the CLI's cached ones.
+    static func isCompleteScreen(_ output: String) -> Bool {
+        let screen = TerminalScreen.render(output)
+        let lowercased = screen.lowercased()
+        if (trustMarkers + loginMarkers).contains(where: lowercased.contains) {
+            return true
+        }
+
+        let lines = screen.components(separatedBy: .newlines)
+        guard let session = lastLine(containing: sessionLabel, in: lines),
+              percent(after: session, in: lines) != nil,
+              let week = weekLabels.lazy.compactMap({ firstLine(containing: $0, in: lines, from: session) }).first,
+              percent(after: week, in: lines) != nil else {
+            return false
+        }
+        return !lowercased.contains("refreshing usage")
     }
 
     func parse(_ output: String) throws -> ServiceUsage {
@@ -13,13 +42,20 @@ struct ClaudeCLIUsageParser {
             throw error
         }
 
-        guard let fiveHourRemaining = extractPercent(labelSubstring: "Current session", text: clean) else {
+        // The latest frame: the panel can be drawn more than once while it refreshes.
+        let lines = clean.components(separatedBy: .newlines)
+        guard let session = Self.lastLine(containing: Self.sessionLabel, in: lines),
+              let fiveHourRemaining = Self.percent(after: session, in: lines) else {
             throw UsageError.networkError("Claude Code: unexpected CLI usage output")
         }
 
-        let weeklyRemaining = extractPercent(labelSubstring: "Current week", text: clean)
-        let fiveHourReset = extractResetDate(labelSubstring: "Current session", text: clean)
-        let weeklyReset = extractResetDate(labelSubstring: "Current week", text: clean)
+        // "all models" first: the per-model weekly rows that follow it share the "Current week" prefix.
+        let week = Self.weekLabels.lazy
+            .compactMap { Self.firstLine(containing: $0, in: lines, from: session) }
+            .first
+        let weeklyRemaining = week.flatMap { Self.percent(after: $0, in: lines) }
+        let fiveHourReset = extractResetDate(after: session, in: lines)
+        let weeklyReset = week.flatMap { extractResetDate(after: $0, in: lines) }
 
         var windows = [
             UsageWindow(
@@ -54,26 +90,17 @@ struct ClaudeCLIUsageParser {
     }
 
     private func normalized(_ output: String) -> String {
-        let ansiPattern = #"\u{001B}\[[0-9;?]*[ -/]*[@-~]"#
-        let withoutANSI = output.replacingOccurrences(
-            of: ansiPattern,
-            with: "",
-            options: .regularExpression
-        )
-        return withoutANSI.replacingOccurrences(of: "\r", with: "\n")
+        TerminalScreen.render(output)
     }
 
     private func detectError(in text: String) -> UsageError? {
         let lowercased = text.lowercased()
 
-        if lowercased.contains("ready to code here") || lowercased.contains("press enter to continue") {
-            return .networkError("Claude Code: CLI needs folder trust confirmation")
+        if Self.trustMarkers.contains(where: lowercased.contains) {
+            return .networkError(Self.trustRequiredMessage)
         }
 
-        if lowercased.contains("claude login")
-            || lowercased.contains("authentication required")
-            || lowercased.contains("not logged in")
-        {
+        if Self.loginMarkers.contains(where: lowercased.contains) {
             return .noCredentials("Claude Code: not logged in")
         }
 
@@ -84,22 +111,27 @@ struct ClaudeCLIUsageParser {
         return nil
     }
 
-    private func extractPercent(labelSubstring: String, text: String) -> Int? {
-        let lines = text.components(separatedBy: .newlines)
-        let label = labelSubstring.lowercased()
+    private static func lastLine(containing label: String, in lines: [String]) -> Int? {
+        let label = label.lowercased()
+        return lines.lastIndex { $0.lowercased().contains(label) }
+    }
 
-        for (index, line) in lines.enumerated() where line.lowercased().contains(label) {
-            for candidate in lines.dropFirst(index).prefix(12) {
-                if let percent = percentFromLine(candidate) {
-                    return percent
-                }
+    private static func firstLine(containing label: String, in lines: [String], from start: Int) -> Int? {
+        let label = label.lowercased()
+        return lines[start...].firstIndex { $0.lowercased().contains(label) }
+    }
+
+    /// The first percentage within the few lines that belong to the label at `index`.
+    private static func percent(after index: Int, in lines: [String]) -> Int? {
+        for candidate in lines[index...].prefix(4) {
+            if let percent = percentFromLine(candidate) {
+                return percent
             }
         }
-
         return nil
     }
 
-    private func percentFromLine(_ line: String) -> Int? {
+    private static func percentFromLine(_ line: String) -> Int? {
         let pattern = #"([0-9]{1,3})\s*%\s*(used|left)"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return nil
@@ -117,19 +149,12 @@ struct ClaudeCLIUsageParser {
         return kind.contains("used") ? max(0, 100 - value) : value
     }
 
-    private func extractResetDate(labelSubstring: String, text: String) -> Date? {
-        let lines = text.components(separatedBy: .newlines)
-        let label = labelSubstring.lowercased()
-
-        for (index, line) in lines.enumerated() where line.lowercased().contains(label) {
-            for candidate in lines.dropFirst(index).prefix(12) {
-                guard candidate.lowercased().contains("reset") else { continue }
-                if let date = parseResetDate(from: candidate) {
-                    return date
-                }
+    private func extractResetDate(after index: Int, in lines: [String]) -> Date? {
+        for candidate in lines[index...].prefix(4) where candidate.lowercased().contains("reset") {
+            if let date = parseResetDate(from: candidate) {
+                return date
             }
         }
-
         return nil
     }
 

@@ -73,7 +73,7 @@ actor ClaudeUsageService: ClaudeUsageServing {
         // present a grant the `claude` CLI also owns and rotates, which is what produced the
         // observed 429s from the token endpoint.
         if let claudePath = claudeBinaryLocator() {
-            return try fetchUsageViaCLI(binaryPath: claudePath)
+            return try await fetchUsageViaCLI(binaryPath: claudePath)
         }
 
         throw UsageError.noCredentials("Claude Code: not logged in")
@@ -91,8 +91,20 @@ actor ClaudeUsageService: ClaudeUsageServing {
         credentialLoader.invalidateCache()
     }
 
-    private func fetchUsageViaCLI(binaryPath: String) throws -> ServiceUsage {
-        let result = cliExecutor(binaryPath, ["/usage", "--allowed-tools", ""])
+    /// Arguments for the interactive usage screen. Since 2.1.3xx a non-interactive `claude /usage`
+    /// prints session cost rather than plan limits, so the probe runs the interactive CLI under a
+    /// pseudo-terminal. `--safe-mode` and `--strict-mcp-config` keep that launch light: no hooks,
+    /// plugins or MCP servers start (~2s per probe instead of ~3s), and none of the user's hooks fire.
+    static let cliUsageArguments = ["--safe-mode", "--strict-mcp-config", "/usage"]
+
+    private func fetchUsageViaCLI(binaryPath: String) async throws -> ServiceUsage {
+        let executor = cliExecutor
+        // The probe blocks for a second or more; keep it off the actor's cooperative thread.
+        let result = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: executor(binaryPath, Self.cliUsageArguments))
+            }
+        }
         if result.output.isEmpty && result.exitCode != 0 {
             throw UsageError.networkError("Claude Code: CLI usage probe failed")
         }
@@ -229,35 +241,28 @@ actor ClaudeUsageService: ClaudeUsageServing {
         return !isWritableByOthers((path as NSString).deletingLastPathComponent)
     }
 
+    /// An empty folder the app owns, used as the probe's working directory. Claude Code only draws
+    /// its interactive screen in a folder the user has trusted, so this folder is trusted once
+    /// (see `ClaudeAuthLauncher.launchProbeSetup`) and nothing is ever put in it.
+    static func probeDirectory(fileManager: FileManager = .default) -> String {
+        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        let directory = base.appendingPathComponent("CodingAIUsage/ClaudeUsageProbe", isDirectory: true)
+        try? fileManager.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        return directory.path
+    }
+
     private static func defaultCLIExecutor(binaryPath: String, arguments: [String]) -> ClaudeCLIExecutionResult {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: binaryPath)
-        process.arguments = arguments
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = errorPipe
-
-        do {
-            try process.run()
-            let timeout = Date().addingTimeInterval(15)
-            while process.isRunning && Date() < timeout {
-                Thread.sleep(forTimeInterval: 0.1)
-            }
-            if process.isRunning {
-                process.terminate()
-            }
-            process.waitUntilExit()
-        } catch {
-            return ClaudeCLIExecutionResult(exitCode: 1, output: "")
-        }
-
-        var data = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        data.append(errorPipe.fileHandleForReading.readDataToEndOfFile())
-        return ClaudeCLIExecutionResult(
-            exitCode: process.terminationStatus,
-            output: String(decoding: data, as: UTF8.self)
+        PseudoTerminalRunner.run(
+            executable: binaryPath,
+            arguments: arguments,
+            workingDirectory: probeDirectory(),
+            timeout: 20,
+            isComplete: ClaudeCLIUsageParser.isCompleteScreen
         )
     }
 }
