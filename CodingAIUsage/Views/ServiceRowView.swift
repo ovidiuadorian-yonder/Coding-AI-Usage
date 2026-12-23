@@ -15,10 +15,15 @@ struct ServiceRowView: View {
                 Text(error)
                     .font(.caption)
                     .foregroundColor(.red)
-            } else {
-                ForEach(usage.windows) { window in
-                    WindowRow(window: window)
+                if !usage.windows.isEmpty {
+                    Text("Last reading, from \(usage.lastUpdated, style: .relative) ago:")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
                 }
+            }
+
+            ForEach(usage.windows) { window in
+                WindowRow(window: window)
             }
 
             ForEach(usage.footerLines, id: \.self) { line in

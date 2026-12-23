@@ -275,6 +275,9 @@ actor WindsurfUsageService: WindsurfUsageServing {
             throw UsageError.invalidResponse
         }
         defer { sqlite3_close(db) }
+        // The client locks readers out for a moment while it saves; without a wait, that moment
+        // reads as "not logged in".
+        sqlite3_busy_timeout(db, 500)
 
         let query = "SELECT value FROM ItemTable WHERE key = ? LIMIT 1"
         var statement: OpaquePointer?

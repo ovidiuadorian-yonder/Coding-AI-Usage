@@ -197,4 +197,31 @@ final class CodexUsageTests: XCTestCase {
         // Falls back to the count embedded in the usage response.
         XCTAssertEqual(usage.footerLines, ["Rate limit resets: 3 available"])
     }
+
+    // MARK: - Install detection
+
+    func testCodexCountsAsInstalledWhenItsDataFolderExists() async throws {
+        // nvm and custom-prefix installs are not on the PATH of an app opened from Finder.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let service = CodexUsageService(
+            authFilePath: folder.appendingPathComponent("auth.json").path,
+            isBinaryPresent: { false }
+        )
+
+        let installed = await service.checkInstalled()
+        XCTAssertTrue(installed)
+    }
+
+    func testCodexIsNotInstalledWithoutBinaryOrDataFolder() async {
+        let service = CodexUsageService(
+            authFilePath: "/nonexistent-\(UUID().uuidString)/auth.json",
+            isBinaryPresent: { false }
+        )
+
+        let installed = await service.checkInstalled()
+        XCTAssertFalse(installed)
+    }
 }

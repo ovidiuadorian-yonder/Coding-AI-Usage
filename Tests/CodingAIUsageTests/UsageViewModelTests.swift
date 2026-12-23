@@ -3,29 +3,28 @@ import XCTest
 
 @MainActor
 final class UsageViewModelTests: XCTestCase {
-    func testRateLimitPauseUsesLongestReportedRetryAfter() {
+    func testRateLimitPauseUsesRetryAfterOrTheDefault() {
         let now = Date(timeIntervalSince1970: 1_000)
 
-        let pause = UsageViewModel.rateLimitPause(
-            results: [
-                .success,
-                .rateLimited(retryAfter: 45),
-                .rateLimited(retryAfter: nil)
-            ],
-            now: now,
-            defaultPause: 300
+        XCTAssertEqual(
+            UsageViewModel.rateLimitPause(after: .rateLimited(retryAfter: 45), current: nil, now: now),
+            now.addingTimeInterval(45)
         )
-
-        XCTAssertEqual(pause, now.addingTimeInterval(300))
+        XCTAssertEqual(
+            UsageViewModel.rateLimitPause(
+                after: .rateLimited(retryAfter: nil), current: nil, now: now, defaultPause: 300
+            ),
+            now.addingTimeInterval(300)
+        )
     }
 
-    func testRateLimitPauseIsNilWhenNoRateLimitsOccur() {
-        let pause = UsageViewModel.rateLimitPause(
-            results: [.success, .failure, .skipped],
-            now: Date(timeIntervalSince1970: 1_000)
-        )
+    func testRateLimitPauseEndsWithAFetchButOutlastsASkip() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let current = now.addingTimeInterval(60)
 
-        XCTAssertNil(pause)
+        XCTAssertNil(UsageViewModel.rateLimitPause(after: .success, current: current, now: now))
+        XCTAssertNil(UsageViewModel.rateLimitPause(after: .failure, current: current, now: now))
+        XCTAssertEqual(UsageViewModel.rateLimitPause(after: .skipped, current: current, now: now), current)
     }
 
     func testMenuOpenRefreshAllowedWhenIdleAndStale() {
@@ -33,38 +32,28 @@ final class UsageViewModelTests: XCTestCase {
 
         XCTAssertTrue(UsageViewModel.shouldAutoRefreshOnMenuOpen(
             lastRefreshCompleted: nil,
-            rateLimitedUntil: nil,
             isRefreshing: false,
             now: now
         ))
         XCTAssertTrue(UsageViewModel.shouldAutoRefreshOnMenuOpen(
             lastRefreshCompleted: now.addingTimeInterval(-61),
-            rateLimitedUntil: nil,
             isRefreshing: false,
             now: now,
             throttle: 60
         ))
     }
 
-    func testMenuOpenRefreshSkippedWhenThrottledRateLimitedOrAlreadyRefreshing() {
+    func testMenuOpenRefreshSkippedWhenThrottledOrAlreadyRefreshing() {
         let now = Date(timeIntervalSince1970: 10_000)
 
         XCTAssertFalse(UsageViewModel.shouldAutoRefreshOnMenuOpen(
             lastRefreshCompleted: now.addingTimeInterval(-30),
-            rateLimitedUntil: nil,
             isRefreshing: false,
             now: now,
             throttle: 60
         ), "recent refresh should throttle menu-open refreshes")
         XCTAssertFalse(UsageViewModel.shouldAutoRefreshOnMenuOpen(
-            lastRefreshCompleted: now.addingTimeInterval(-600),
-            rateLimitedUntil: now.addingTimeInterval(120),
-            isRefreshing: false,
-            now: now
-        ), "active rate limit should block menu-open refreshes")
-        XCTAssertFalse(UsageViewModel.shouldAutoRefreshOnMenuOpen(
             lastRefreshCompleted: nil,
-            rateLimitedUntil: nil,
             isRefreshing: true,
             now: now
         ), "an in-flight refresh should not be duplicated")
@@ -510,7 +499,6 @@ final class UsageViewModelTests: XCTestCase {
         // Menu-open refreshes must not force the live Windsurf scrape.
         XCTAssertEqual(windsurfCounts.fetchUsageCallCount, 1)
         XCTAssertNotNil(viewModel.lastRefreshCompleted)
-        XCTAssertNil(viewModel.rateLimitedUntil)
     }
 
     func testMenuOpenRefreshReusesFreshClaudeSnapshotWhileRefreshingOtherProviders() async throws {

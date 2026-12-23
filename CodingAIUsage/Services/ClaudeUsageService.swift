@@ -177,13 +177,18 @@ actor ClaudeUsageService: ClaudeUsageServing {
         diagnostic(line)
     }
 
-    private static func defaultClaudeBinaryLocator() -> String? {
-        let paths = [
+    /// Native installer first: a copy left behind in the other folders by an earlier npm or
+    /// Homebrew install may be too old for the usage probe.
+    static func claudeSearchPaths(homeDirectory: String = NSHomeDirectory()) -> [String] {
+        [
+            homeDirectory + "/.local/bin/claude",
             "/usr/local/bin/claude",
-            "/opt/homebrew/bin/claude",
-            NSHomeDirectory() + "/.local/bin/claude"
+            "/opt/homebrew/bin/claude"
         ]
-        for path in paths where isTrustworthyExecutable(atPath: path) {
+    }
+
+    private static func defaultClaudeBinaryLocator() -> String? {
+        for path in claudeSearchPaths() where isTrustworthyExecutable(atPath: path) {
             return path
         }
 
@@ -214,10 +219,14 @@ actor ClaudeUsageService: ClaudeUsageServing {
     /// this user. But the CLI went from last-resort fallback to the primary Claude source in this
     /// change, so the path is now taken on every refresh and is worth a cheap sanity check.
     ///
-    /// Rejects a world- or group-writable binary, and one whose containing directory is
-    /// world-writable — the classic way a dropped file becomes a hijack. A path writable only by
-    /// this user is accepted: `~/.local/bin` is a legitimate install location and sits inside the
-    /// same trust boundary as the app itself.
+    /// Rejects a world- or group-writable binary, and one whose containing directory is writable
+    /// by other users — the classic way a dropped file becomes a hijack. A directory writable by
+    /// the `admin` group is accepted: Homebrew sets its bin directory up that way, and admins can
+    /// already replace anything. Other groups are not (`staff` holds every local account). A path
+    /// writable only by this user is accepted: `~/.local/bin` is a legitimate install location and
+    /// sits inside the same trust boundary as the app itself.
+    ///
+    /// Installers put a symlink on the search path, so the file it leads to is checked as well.
     static func isTrustworthyExecutable(
         atPath path: String,
         fileManager: FileManager = .default
@@ -226,7 +235,7 @@ actor ClaudeUsageService: ClaudeUsageServing {
             return false
         }
 
-        func isWritableByOthers(_ itemPath: String) -> Bool {
+        func isWritableByOthers(_ itemPath: String, allowingAdminGroup: Bool = false) -> Bool {
             guard let attributes = try? fileManager.attributesOfItem(atPath: itemPath),
                   let permissions = (attributes[.posixPermissions] as? NSNumber)?.uint16Value else {
                 // Unreadable attributes: fail closed rather than execute something unverifiable.
@@ -234,11 +243,18 @@ actor ClaudeUsageService: ClaudeUsageServing {
             }
             let groupWrite: UInt16 = 0o020
             let otherWrite: UInt16 = 0o002
+            let adminGroupID = 80
+            if allowingAdminGroup, (attributes[.groupOwnerAccountID] as? NSNumber)?.intValue == adminGroupID {
+                return permissions & otherWrite != 0
+            }
             return permissions & (groupWrite | otherWrite) != 0
         }
 
-        guard !isWritableByOthers(path) else { return false }
-        return !isWritableByOthers((path as NSString).deletingLastPathComponent)
+        let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return [path, resolvedPath].allSatisfy { itemPath in
+            let directory = (itemPath as NSString).deletingLastPathComponent
+            return !isWritableByOthers(itemPath) && !isWritableByOthers(directory, allowingAdminGroup: true)
+        }
     }
 
     /// An empty folder the app owns, used as the probe's working directory. Claude Code only draws
