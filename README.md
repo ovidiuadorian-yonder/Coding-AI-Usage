@@ -34,7 +34,7 @@ CC 5h% 50 | w% 63  CX 5h% 99 | w% 89  W d% 99 | w% 81
 - **On-demand refresh only** - usage is fetched when you open the menu (throttled to once a minute) or click Refresh; there is no background polling
 - **Manual refresh** button for on-demand updates
 - **Cached last-known usage** restored on relaunch before the first refresh
-- **Rate limit aware** - menu-open refreshes pause until a reported `Retry-After` expires
+- **Rate limit aware** - menu-open refreshes skip a rate-limited provider until its reported `Retry-After` expires
 - **Launch at Login** support
 - **Error reporting** in red text when services are unavailable
 
@@ -168,7 +168,8 @@ The status bar text updates whenever a refresh runs (opening the dropdown or cli
 | `CC 5h% 50 \| w% 63` | Only Claude Code enabled |
 | `CX 5h% 99 \| w% 89` | Only Codex enabled |
 | `D d% 99 \| w% 81` | Only Devin enabled |
-| `Coding Usage` | No services enabled or no data yet |
+| `CX 5h% 99 \| w% 89 (old)` | Codex is rate limited; these are its last known numbers |
+| `Coding Usage` | No services enabled, no data yet, or every enabled service has an error other than a rate limit |
 
 - **5h%** = percentage remaining in the 5-hour rolling window
 - **d%** = percentage remaining in the daily window
@@ -179,7 +180,7 @@ The status bar text updates whenever a refresh runs (opening the dropdown or cli
 
 ### Dropdown Panel
 
-Click the menu bar text to open the detail panel. Opening the panel triggers a refresh (at most once a minute, and never while a provider rate limit is active). Claude Code snapshots under 15 minutes old are reused on menu-open refreshes, so the app does not launch the `claude` CLI every time you open the menu:
+Click the menu bar text to open the detail panel. Opening the panel triggers a refresh (at most once a minute, skipping any provider whose rate limit is active). Claude Code snapshots under 15 minutes old are reused on menu-open refreshes, so the app does not launch the `claude` CLI every time you open the menu:
 
 - **Progress bars** for each time window with color coding
 - **Reset timers** showing when each window resets
@@ -218,10 +219,10 @@ The app reads locally stored credentials and usage state:
 - **Stale local sources are discarded, not displayed.** A Devin/Windsurf source whose billing period has already ended is rejected rather than shown as current
 - **A reset that has already passed is shown as overdue**, never as time remaining
 - **Protected resources are deferred until you interact with the app** - the first read happens when you open the menu or click Refresh
-- **Last known usage is cached locally** - successful refreshes are persisted and restored on relaunch, and a transient auth error annotates the row rather than wiping the cached reading
+- **Last known usage is cached locally** - successful refreshes are persisted and restored on relaunch, and a failed Claude Code or Codex refresh shows the error above the last reading and its age rather than wiping it
 - **Devin exact daily/weekly quotas are required** - billing-cycle-only cache data is not shown in the compact menu bar
 - **No background polling** - refreshes run only when you open the menu (throttled to once a minute, with a 15-minute Claude Code cache window) or click Refresh
-- When a provider reports a rate limit, menu-open refreshes pause until the reported `Retry-After` expires (5 minutes if none is given); clicking **Refresh** retries immediately
+- When a provider reports a rate limit, menu-open refreshes skip that provider until the reported `Retry-After` expires (5 minutes if none is given); clicking **Refresh** retries immediately
 
 ---
 
@@ -254,7 +255,7 @@ state directories, and it spawns the `claude` CLI - all of which macOS sandboxin
 | `Claude Code: not logged in` | `claude /usage` reported no session, and no credentials file exists | Run `claude` and complete the login flow |
 | `Claude Code: session expired` | The credentials file's token expired and the CLI could not be reached | Re-login: run `claude` in terminal |
 | `Claude Code: rate limited` | Anthropic API rate limiting (only reachable via the credentials-file path) | Automatic backoff; click Refresh to retry now |
-| `Codex not installed` | `codex` CLI not found in PATH | [Install Codex CLI](https://github.com/openai/codex) |
+| `Codex not installed` | Neither the `codex` CLI nor its `~/.codex` folder was found | [Install Codex CLI](https://github.com/openai/codex) |
 | `Codex: not logged in` | No auth token in `~/.codex/auth.json` | Run `codex login` |
 | `Codex: session expired` | ChatGPT OAuth token expired | Run `codex login` to re-authenticate |
 | `Devin not installed` | No Devin or Windsurf state database found | Install and open Devin |

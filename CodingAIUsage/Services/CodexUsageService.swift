@@ -8,9 +8,11 @@ protocol CodexUsageServing: Sendable {
 
 actor CodexUsageService: CodexUsageServing {
     typealias NetworkClient = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+    typealias BinaryLocator = @Sendable () -> Bool
 
     private let authFilePath: String
     private let networkClient: NetworkClient
+    private let isBinaryPresent: BinaryLocator
     private let usageURL = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
     private let resetCreditsURL = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!
 
@@ -18,10 +20,12 @@ actor CodexUsageService: CodexUsageServing {
         authFilePath: String = NSHomeDirectory() + "/.codex/auth.json",
         networkClient: @escaping NetworkClient = { request in
             try await URLSession.shared.data(for: request)
-        }
+        },
+        isBinaryPresent: @escaping BinaryLocator = { CodexUsageService.defaultIsBinaryPresent() }
     ) {
         self.authFilePath = authFilePath
         self.networkClient = networkClient
+        self.isBinaryPresent = isBinaryPresent
     }
 
     func fetchUsage() async throws -> ServiceUsage {
@@ -101,6 +105,13 @@ actor CodexUsageService: CodexUsageServing {
     }
 
     func checkInstalled() async -> Bool {
+        // An app opened from Finder has a minimal PATH, so nvm and custom-prefix binaries are not
+        // found. Codex's own data folder shows it is in use, and is all that reading usage needs.
+        let dataFolder = (authFilePath as NSString).deletingLastPathComponent
+        return isBinaryPresent() || FileManager.default.fileExists(atPath: dataFolder)
+    }
+
+    private static func defaultIsBinaryPresent() -> Bool {
         let paths = ["/usr/local/bin/codex", "/opt/homebrew/bin/codex"]
         for path in paths {
             if FileManager.default.isExecutableFile(atPath: path) { return true }

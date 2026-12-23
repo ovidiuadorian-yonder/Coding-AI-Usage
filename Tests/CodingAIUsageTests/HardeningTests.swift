@@ -57,6 +57,54 @@ final class HardeningTests: XCTestCase {
         XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: path))
     }
 
+    func testExecutableInAdminGroupWritableDirectoryIsAccepted() throws {
+        // Homebrew's bin directory is drwxrwxr-x <user>:admin.
+        let path = try makeExecutable("claude", permissions: 0o755)
+        let fileManager = DirectoryAttributesFileManager(directory: root.path, permissions: 0o775, groupID: 80)
+        XCTAssertTrue(ClaudeUsageService.isTrustworthyExecutable(atPath: path, fileManager: fileManager))
+    }
+
+    func testExecutableInStaffGroupWritableDirectoryIsRejected() throws {
+        // Every local account belongs to `staff`, so this is as open as world-writable.
+        let path = try makeExecutable("claude", permissions: 0o755)
+        let fileManager = DirectoryAttributesFileManager(directory: root.path, permissions: 0o775, groupID: 20)
+        XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: path, fileManager: fileManager))
+    }
+
+    func testSymlinkToAWorldWritableExecutableIsRejected() throws {
+        // Homebrew and the native installer both put a symlink on the search path.
+        let target = try makeExecutable("claude-1.0", permissions: 0o777,
+                                        inDirectory: root.appendingPathComponent("versions"))
+        let link = root.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: target)
+        XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: link.path))
+    }
+
+    func testSymlinkIntoAWorldWritableDirectoryIsRejected() throws {
+        let dir = root.appendingPathComponent("open-versions", isDirectory: true)
+        let target = try makeExecutable("claude-1.0", permissions: 0o755, inDirectory: dir)
+        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: Int16(0o777))],
+                                             ofItemAtPath: dir.path)
+        let link = root.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: target)
+        XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: link.path))
+    }
+
+    func testSymlinkToAUserOnlyExecutableIsAccepted() throws {
+        let target = try makeExecutable("claude-1.0", permissions: 0o755,
+                                        inDirectory: root.appendingPathComponent("versions"))
+        let link = root.appendingPathComponent("claude")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: target)
+        XCTAssertTrue(ClaudeUsageService.isTrustworthyExecutable(atPath: link.path))
+    }
+
+    func testNativeInstallIsPreferredOverHomebrew() {
+        // An npm or Homebrew copy left behind by a move to the native installer may be too old
+        // for the usage probe.
+        XCTAssertEqual(ClaudeUsageService.claudeSearchPaths(homeDirectory: "/Users/me").first,
+                       "/Users/me/.local/bin/claude")
+    }
+
     func testMissingOrEmptyPathIsRejected() {
         XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: ""))
         XCTAssertFalse(ClaudeUsageService.isTrustworthyExecutable(atPath: root.appendingPathComponent("nope").path))
@@ -124,5 +172,28 @@ final class HardeningTests: XCTestCase {
 
         let located = WindsurfUsageService.defaultStateDBLocator(homeDirectory: root.path)
         XCTAssertEqual(located?.contains("/Windsurf/"), true, located ?? "nil")
+    }
+}
+
+/// Reports fixed ownership for one directory; a test cannot rely on being able to `chgrp`.
+private final class DirectoryAttributesFileManager: FileManager {
+    private let directory: String
+    private let permissions: Int16
+    private let groupID: Int
+
+    init(directory: String, permissions: Int16, groupID: Int) {
+        self.directory = directory
+        self.permissions = permissions
+        self.groupID = groupID
+        super.init()
+    }
+
+    override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+        var attributes = try super.attributesOfItem(atPath: path)
+        if path == directory {
+            attributes[.posixPermissions] = NSNumber(value: permissions)
+            attributes[.groupOwnerAccountID] = NSNumber(value: groupID)
+        }
+        return attributes
     }
 }

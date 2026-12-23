@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import CodingAIUsage
 
@@ -189,6 +190,30 @@ final class WindsurfDevinMigrationTests: XCTestCase {
         XCTAssertEqual(WindsurfUsageService.shortLabel, "D")
         XCTAssertEqual(WindsurfUsageService.serviceID, "windsurf",
                        "renaming this would discard cached snapshots and reset showWindsurf")
+    }
+
+    // MARK: - Locked database
+
+    func testLoginCheckWaitsOutABriefDatabaseLock() async throws {
+        // The client blocks readers for a moment each time it saves.
+        let dbURL = try makeStateDB("Devin", modified: Self.now)
+        try FileManager.default.removeItem(at: dbURL)
+        try createWindsurfStateDatabase(at: dbURL, entries: [
+            ("windsurfAuthStatus",
+             #"{"apiKey":"sk-ws-test","allowedCommandModelConfigsProtoBinaryBase64":[],"userStatusProtoBinaryBase64":""}"#)
+        ])
+        var writer: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbURL.path, &writer), SQLITE_OK)
+        defer { sqlite3_close(writer) }
+        XCTAssertEqual(sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil), SQLITE_OK)
+
+        let service = WindsurfUsageService(stateDBLocator: { dbURL.path })
+        async let loggedIn = service.isLoggedIn()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(sqlite3_exec(writer, "COMMIT", nil, nil, nil), SQLITE_OK)
+
+        let result = await loggedIn
+        XCTAssertTrue(result)
     }
 }
 

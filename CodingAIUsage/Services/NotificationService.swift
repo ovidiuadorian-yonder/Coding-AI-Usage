@@ -59,7 +59,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     func checkAndNotify(service: ServiceUsage, threshold: Double = 0.10) {
         for window in service.windows {
             let key = "\(service.id)_\(window.id)"
-            let isBelowThreshold = window.remaining < threshold
+            let isBelowThreshold = window.remaining < UsageWindow.withoutNoise(threshold)
             let wasBelowThreshold = previouslyBelowThreshold[key] ?? false
             if !isBelowThreshold {
                 previouslyBelowThreshold[key] = false

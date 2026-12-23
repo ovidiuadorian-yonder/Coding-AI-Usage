@@ -45,8 +45,15 @@ struct UsageWindow: Identifiable, Codable {
         self.resetTime = resetTime
     }
 
-    var remaining: Double { max(0, 1.0 - utilization) }
-    var remainingPercent: Int { Int(remaining * 100) }
+    var remaining: Double { max(0, Self.withoutNoise(1.0 - utilization)) }
+    /// Rounds down, so usage never looks better than it is, but not for floating-point noise.
+    var remainingPercent: Int { Int(remaining * 100 + 0.000_001) }
+
+    /// Rounds a fraction to a millionth. `1.0 - 0.9` is 0.09999…, which would count as below 10%,
+    /// so round both sides before comparing.
+    static func withoutNoise(_ fraction: Double) -> Double {
+        (fraction * 1_000_000).rounded() / 1_000_000
+    }
 
     var level: UsageLevel {
         if remaining < 0.10 { return .critical }
