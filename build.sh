@@ -8,7 +8,13 @@ echo "Building Coding AI Usage..."
 
 # Build the Swift package
 export CLANG_MODULE_CACHE_PATH="${PWD}/.build-release/ModuleCache"
-swift build -c release --scratch-path .build-release 2>&1
+BUILD_ARGS=(-c release --scratch-path .build-release)
+# Downloads must run on Intel Macs too; local builds only need this Mac's architecture.
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+    BUILD_ARGS+=(--arch arm64 --arch x86_64)
+fi
+swift build "${BUILD_ARGS[@]}" 2>&1
+BIN_PATH="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 
 # Create the app bundle
 APP_NAME="Coding AI Usage"
@@ -21,7 +27,7 @@ rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS}" "${RESOURCES}"
 
 # Copy executable
-cp .build-release/release/CodingAIUsage "${MACOS}/CodingAIUsage"
+cp "${BIN_PATH}/CodingAIUsage" "${MACOS}/CodingAIUsage"
 
 # Copy Info.plist
 cp CodingAIUsage/Info.plist "${CONTENTS}/Info.plist"

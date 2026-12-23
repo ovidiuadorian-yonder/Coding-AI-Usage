@@ -34,6 +34,11 @@ EOF
 fi
 
 echo "Signing ${APP_BUNDLE} with \"${SIGN_IDENTITY}\"..."
-codesign --force --options runtime --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+SIGN_ARGS=(--force --options runtime --entitlements CodingAIUsage.entitlements)
+# Notarization requires a secure timestamp, which needs Apple's server; local builds skip it.
+if [[ "${SIGN_IDENTITY}" == "Developer ID Application:"* ]]; then
+    SIGN_ARGS+=(--timestamp)
+fi
+codesign "${SIGN_ARGS[@]}" --sign "${SIGN_IDENTITY}" "${APP_BUNDLE}"
 codesign --verify --strict --verbose=2 "${APP_BUNDLE}"
 echo "Signed ${APP_BUNDLE} (stable identity: ${SIGN_IDENTITY})."

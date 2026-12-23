@@ -2,6 +2,8 @@
 
 > A lightweight, native macOS menu bar app that keeps your **Claude Code**, **OpenAI Codex**, and **Devin** (formerly Windsurf) usage visible at all times.
 
+> Unofficial. Not affiliated with or endorsed by Anthropic, OpenAI, or the makers of Devin and Windsurf.
+
 ![macOS](https://img.shields.io/badge/macOS-14.0%2B-blue?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.9-orange?logo=swift&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
@@ -47,7 +49,7 @@ Before installing, make sure you have:
 | Requirement | How to Check | How to Install |
 |---|---|---|
 | **macOS 14.0+** (Sonoma or later) | Apple menu > About This Mac | Update via System Settings |
-| **Xcode Command Line Tools** | `xcode-select -p` | `xcode-select --install` |
+| **Xcode Command Line Tools** (build-from-source only) | `xcode-select -p` | `xcode-select --install` |
 | **Self-signed code-signing cert** (build-from-source only) | `security find-identity -v -p codesigning \| grep "Coding AI Usage Self-Signed"` | See "Code Signing" below |
 | **Claude Code CLI** | `which claude` | [Install Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) |
 | **OpenAI Codex CLI** | `which codex` | [Install Codex](https://github.com/openai/codex) |
@@ -95,7 +97,15 @@ Switching identities no longer causes any credential prompt, because no Keychain
 
 ## Installation
 
-### Quick Start
+### Download
+
+1. Download the latest `.dmg` from [Releases](https://github.com/ovidiuadorian-yonder/Coding-AI-Usage/releases/latest).
+2. Open it and drag **Coding AI Usage** to **Applications**.
+3. Open the app, click its menu bar text, then click **Refresh**.
+
+The app is free, signed and notarized by Apple. It runs on Apple silicon and Intel Macs.
+
+### Build from Source
 
 ```bash
 # 1. Clone the repository
@@ -135,11 +145,14 @@ defaults delete com.ovidiuadorian.CodingAIUsage
 
 ## First Run
 
-On the first launch, macOS may prompt you for one permission:
+On first use, you may see these prompts:
 
 1. **Notifications** (optional) - Allow notifications to receive alerts when your usage is running low.
 
-2. **Claude usage setup** (one time) - Claude Code shows plan limits only on its interactive
+2. **Control Terminal** (only if you use the Claude buttons in Settings) - Lets the app open Terminal
+   for Claude Code login or setup.
+
+3. **Claude usage setup** (one time) - Claude Code shows plan limits only on its interactive
    screen, and only in a folder you have trusted. Open **Settings > Set Up Claude Usage** and
    Terminal starts Claude Code in an empty folder the app owns
    (`~/Library/Application Support/CodingAIUsage/ClaudeUsageProbe`). Choose
@@ -234,6 +247,7 @@ The app reads locally stored credentials and usage state:
 | **Network** | HTTPS to `chatgpt.com` (and `api.anthropic.com` only if a Claude credentials file exists) | First refresh and later manual/menu-open refreshes |
 | **File System** (`~/.codex/`) | Read Codex auth token | First refresh and later manual/menu-open refreshes |
 | **File System** (`~/Library/Application Support/{Devin,Windsurf}/`) | Read the Devin client state DB | First refresh and later manual/menu-open refreshes |
+| **Automation** (Terminal) | Open Terminal for Claude Code login or setup | First use of either Claude button in Settings |
 | **Subprocess** (`claude`) | Run `claude /usage` in a hidden pseudo-terminal to read Claude Code usage | First refresh and later manual/menu-open refreshes |
 
 **No Keychain permission is required or requested.** Earlier versions read
@@ -288,6 +302,15 @@ swift build
 ```
 
 Use `./build.sh` when you want the signed bundle only, without installing or launching it. (Requires the one-time self-signed certificate described in the [Code Signing](#code-signing-one-time-build-from-source) section above.)
+
+### Release a Download
+
+Needs an Apple Developer Program membership, a **Developer ID Application** certificate, and
+notarization credentials stored once with `xcrun notarytool store-credentials "coding-ai-usage"`.
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `CodingAIUsage/Info.plist`, then commit.
+2. Run `./release.sh`. It builds a universal app, notarizes it and creates a checked `.dmg`.
+3. Test the DMG, then run the `gh release create` command it prints. The script never publishes.
 
 ### Project Structure
 

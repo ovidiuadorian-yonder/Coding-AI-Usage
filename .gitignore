@@ -10,3 +10,5 @@ DerivedData/
 *.ipa
 .claude/
 .worktrees/
+*.dmg
+*.dmg.sha256
